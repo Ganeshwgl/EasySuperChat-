@@ -1,6 +1,8 @@
 package com.easysuperchat.app.ui
 
 import android.content.Intent
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.view.inputmethod.InputMethodManager
@@ -14,6 +16,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.easysuperchat.app.bubble.EasySuperChatBubbleService
 import com.easysuperchat.app.data.LanguagePreferences
 
 class MainActivity : ComponentActivity() {
@@ -35,6 +38,7 @@ class MainActivity : ComponentActivity() {
 fun EasySuperChatHomeScreen(languagePrefs: LanguagePreferences) {
     val context = LocalContext.current
     val profile by languagePrefs.profile.collectAsState()
+    var bubbleActive by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
@@ -90,6 +94,31 @@ fun EasySuperChatHomeScreen(languagePrefs: LanguagePreferences) {
             modifier = Modifier.fillMaxWidth().height(56.dp)
         ) {
             Text("2. EasySuperChat కీబోర్డ్ ఎంచుకోండి")
+        }
+
+        // Floating Bubble Toggle (C4)
+        Button(
+            onClick = {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(context)) {
+                    val intent = Intent(
+                        Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                        Uri.parse("package:${context.packageName}")
+                    )
+                    context.startActivity(intent)
+                } else {
+                    val svcIntent = Intent(context, EasySuperChatBubbleService::class.java)
+                    if (!bubbleActive) {
+                        context.startService(svcIntent)
+                        bubbleActive = true
+                    } else {
+                        context.stopService(svcIntent)
+                        bubbleActive = false
+                    }
+                }
+            },
+            modifier = Modifier.fillMaxWidth().height(56.dp)
+        ) {
+            Text(if (bubbleActive) "3. Floating Bubble ఆఫ్ చేయండి" else "3. Floating Bubble ఆన్ చేయండి")
         }
 
         // Test Box (C16)

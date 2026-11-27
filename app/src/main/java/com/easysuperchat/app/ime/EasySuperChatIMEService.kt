@@ -1,11 +1,13 @@
 package com.easysuperchat.app.ime
 
+import android.app.AlertDialog
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.inputmethodservice.InputMethodService
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
+import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import android.widget.Button
 import android.widget.HorizontalScrollView
@@ -13,7 +15,6 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import com.easysuperchat.app.data.LanguagePreferences
 import com.easysuperchat.app.email.EmailAssistantManager
-import com.easysuperchat.app.stickers.StickerManager
 import com.easysuperchat.app.translation.TranslationManager
 import com.easysuperchat.app.voice.VoiceInputManager
 import kotlinx.coroutines.*
@@ -22,7 +23,6 @@ class EasySuperChatIMEService : InputMethodService() {
 
     private lateinit var languagePrefs: LanguagePreferences
     private val serviceScope = CoroutineScope(Dispatchers.Main + SupervisorJob())
-    private val stickerManager = StickerManager()
     private var voiceInputManager: VoiceInputManager? = null
 
     private var currentDraft = StringBuilder()
@@ -38,7 +38,8 @@ class EasySuperChatIMEService : InputMethodService() {
     private lateinit var draftTextView: TextView
     private lateinit var previewTextView: TextView
     private lateinit var insertButton: Button
-    private lateinit var langToggleBtn: Button
+    private lateinit var incomingLangBtn: Button
+    private lateinit var outgoingLangBtn: Button
 
     private val enRows = listOf(
         listOf("q", "w", "e", "r", "t", "y", "u", "i", "o", "p"),
@@ -77,100 +78,138 @@ class EasySuperChatIMEService : InputMethodService() {
     override fun onCreateInputView(): View {
         mainContainer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(8, 8, 8, 12)
-            setBackgroundColor(Color.parseColor("#111318"))
+            setPadding(6, 6, 6, 10)
+            setBackgroundColor(Color.parseColor("#0F1117"))
         }
 
-        // 1. Top Action Toolbar
-        val toolbar = LinearLayout(this).apply {
+        // 1. Top Language & Action Bar (25 Languages + Swap + Mic + Stickers + Mail)
+        val topBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(4, 2, 4, 6)
+            setPadding(2, 2, 2, 6)
         }
 
-        langToggleBtn = createToolbarButton("🌐 TE ➔ EN") {
-            val p = languagePrefs.profile.value
-            if (p.outgoingLanguageCode == "en") {
-                languagePrefs.updateLanguages("te", "hi")
-            } else {
-                languagePrefs.updateLanguages("te", "en")
-            }
-            refreshLangLabel()
+        incomingLangBtn = createTopChip("TE") {
+            showLanguagePickerDialog(isIncoming = true)
+        }
+
+        val swapBtn = createTopChip("⇄") {
+            languagePrefs.swapLanguages()
+            refreshLanguageChips()
             updateDraftAndTranslate()
         }
 
-        val micBtn = createToolbarButton("🎤 Mic") {
+        outgoingLangBtn = createTopChip("EN") {
+            showLanguagePickerDialog(isIncoming = false)
+        }
+
+        val micBtn = createTopChip("🎤") {
             previewTextView.text = "🎤 మాట్లాడండి..."
-            val src = if (languagePrefs.profile.value.incomingLanguageCode == "te") "te-IN" else "en-IN"
+            val src = "${languagePrefs.profile.value.incomingLanguageCode}-IN"
             voiceInputManager?.startListening(src)
         }
 
-        val stickerBtn = createToolbarButton("😊 Stickers") {
+        val stickerBtn = createTopChip("😊") {
             showStickerStrip()
         }
 
-        val mailBtn = createToolbarButton("✉️ MAIL") {
+        val mailBtn = createTopChip("✉ Mail") {
             showEmailPanel()
         }
 
-        toolbar.addView(langToggleBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.3f))
-        toolbar.addView(micBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 0.9f))
-        toolbar.addView(stickerBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.1f))
-        toolbar.addView(mailBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 0.9f))
-        mainContainer.addView(toolbar)
+        topBar.addView(incomingLangBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.1f))
+        topBar.addView(swapBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 0.7f))
+        topBar.addView(outgoingLangBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.1f))
+        topBar.addView(micBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 0.75f))
+        topBar.addView(stickerBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 0.75f))
+        topBar.addView(mailBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.0f))
+        mainContainer.addView(topBar)
 
-        // 2. Draft + Live Translation Preview Bar
-        val previewBox = LinearLayout(this).apply {
+        // 2. Draft + Live Translation Preview Strip
+        val previewStrip = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(12, 8, 12, 8)
-            background = roundedBg("#1E222B", 16f)
+            setPadding(10, 6, 10, 6)
+            background = roundedBg("#1A1E29", 14f)
         }
 
-        val textStack = LinearLayout(this).apply {
+        val textColumn = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
 
         draftTextView = TextView(this).apply {
             text = "టైప్ చేయండి..."
-            setTextColor(Color.parseColor("#B0B7C3"))
-            textSize = 13f
-            maxLines = 2
+            setTextColor(Color.parseColor("#9AA4B8"))
+            textSize = 12f
+            maxLines = 1
         }
 
         previewTextView = TextView(this).apply {
-            text = "అనువాద ప్రివ్యూ ఇక్కడ కనిపిస్తుంది"
+            text = "అనువాదం ఇక్కడ కనిపిస్తుంది"
             setTextColor(Color.parseColor("#81C995"))
-            textSize = 15f
+            textSize = 14f
             maxLines = 2
         }
 
-        textStack.addView(draftTextView)
-        textStack.addView(previewTextView)
+        textColumn.addView(draftTextView)
+        textColumn.addView(previewTextView)
 
         insertButton = Button(this).apply {
             text = "Insert"
-            setTextColor(Color.parseColor("#111318"))
-            background = roundedBg("#8AB4F8", 20f)
-            setPadding(24, 8, 24, 8)
-            setOnClickListener { insertTranslatedText() }
+            isAllCaps = false
+            setTextColor(Color.parseColor("#0F1117"))
+            background = roundedBg("#8AB4F8", 18f)
+            setPadding(20, 4, 20, 4)
+            setOnClickListener { insertTranslatedTextOnce() }
         }
 
-        previewBox.addView(textStack)
-        previewBox.addView(insertButton)
-        mainContainer.addView(previewBox)
+        previewStrip.addView(textColumn)
+        previewStrip.addView(insertButton)
+        mainContainer.addView(previewStrip)
 
-        // 3. Keyboard Keys Container
+        // 3. Keyboard Body
         keyboardBodyContainer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(0, 8, 0, 0)
+            setPadding(0, 6, 0, 0)
         }
         mainContainer.addView(keyboardBodyContainer)
 
         buildKeyboardKeys()
-        refreshLangLabel()
+        refreshLanguageChips()
         return mainContainer
+    }
+
+    private fun showLanguagePickerDialog(isIncoming: Boolean) {
+        val languages = LanguagePreferences.SUPPORTED_25_LANGUAGES
+        val labels = languages.map { "${it.nativeName} (${it.englishName} • ${it.code.uppercase()})" }.toTypedArray()
+        val title = if (isIncoming) "వచ్చే/మూల భాష ఎంచుకోండి (25)" else "అనువాద/పంపే భాష ఎంచుకోండి (25)"
+
+        val dialog = AlertDialog.Builder(this)
+            .setTitle(title)
+            .setItems(labels) { _, index ->
+                val selectedCode = languages[index].code
+                if (isIncoming) {
+                    languagePrefs.updateIncomingLanguage(selectedCode)
+                } else {
+                    languagePrefs.updateOutgoingLanguage(selectedCode)
+                }
+                refreshLanguageChips()
+                updateDraftAndTranslate()
+            }
+            .setNegativeButton("రద్దు చేయండి", null)
+            .create()
+
+        dialog.window?.let { win ->
+            val token = mainContainer.windowToken
+            if (token != null) {
+                val lp = win.attributes
+                lp.token = token
+                lp.type = WindowManager.LayoutParams.TYPE_APPLICATION_ATTACHED_DIALOG
+                win.attributes = lp
+            }
+        }
+        dialog.show()
     }
 
     private fun buildKeyboardKeys() {
@@ -189,7 +228,7 @@ class EasySuperChatIMEService : InputMethodService() {
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { setMargins(0, 4, 0, 4) }
+                ).apply { setMargins(0, 3, 0, 3) }
             }
 
             for (rawKey in rowKeys) {
@@ -202,15 +241,15 @@ class EasySuperChatIMEService : InputMethodService() {
                 val keyBtn = Button(this).apply {
                     text = displayKey
                     isAllCaps = false
-                    textSize = if (isTeluguLayout) 16f else 18f
+                    textSize = if (isTeluguLayout) 15f else 17f
                     setTextColor(Color.WHITE)
                     val isSpecial = rawKey == "⌫" || rawKey == "⇧"
-                    background = roundedBg(if (isSpecial) "#2C313D" else "#222630", 12f)
-                    setPadding(0, 14, 0, 14)
+                    background = roundedBg(if (isSpecial) "#282E3D" else "#1E2330", 10f)
+                    setPadding(0, 12, 0, 12)
                     minWidth = 0
                     minimumWidth = 0
                     layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                        setMargins(3, 0, 3, 0)
+                        setMargins(2, 0, 2, 0)
                     }
                     setOnClickListener { handleKeyPress(displayKey) }
                 }
@@ -219,45 +258,44 @@ class EasySuperChatIMEService : InputMethodService() {
             keyboardBodyContainer.addView(rowLayout)
         }
 
-        // Bottom Control Row: ?123 | అ/ABC | Space | . | Enter
         val bottomRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { setMargins(0, 6, 0, 2) }
+            ).apply { setMargins(0, 4, 0, 2) }
         }
 
-        val symBtn = createKeyButton(if (isSymbols) "ABC" else "?123", "#2C313D", 1.2f) {
+        val symBtn = createKeyButton(if (isSymbols) "ABC" else "?123", "#282E3D", 1.15f) {
             isSymbols = !isSymbols
             buildKeyboardKeys()
         }
 
-        val scriptToggleBtn = createKeyButton(if (isTeluguLayout) "ABC" else "తెలుగు", "#2C313D", 1.4f) {
+        val scriptBtn = createKeyButton(if (isTeluguLayout) "ABC" else "తెలుగు", "#282E3D", 1.35f) {
             isSymbols = false
             isTeluguLayout = !isTeluguLayout
             buildKeyboardKeys()
         }
 
-        val spaceBtn = createKeyButton("Space", "#222630", 3.5f) {
+        val spaceBtn = createKeyButton("Space", "#1E2330", 3.6f) {
             handleKeyPress(" ")
         }
 
-        val dotBtn = createKeyButton(".", "#222630", 0.9f) {
+        val dotBtn = createKeyButton(".", "#1E2330", 0.85f) {
             handleKeyPress(".")
         }
 
-        val enterBtn = createKeyButton("↵", "#3B5998", 1.3f) {
+        val enterBtn = createKeyButton("↵", "#1A73E8", 1.25f) {
             if (translatedPreviewText.isNotBlank()) {
-                insertTranslatedText()
+                insertTranslatedTextOnce()
             } else {
                 sendDownUpKeyEvents(KeyEvent.KEYCODE_ENTER)
             }
         }
 
         bottomRow.addView(symBtn)
-        bottomRow.addView(scriptToggleBtn)
+        bottomRow.addView(scriptBtn)
         bottomRow.addView(spaceBtn)
         bottomRow.addView(dotBtn)
         bottomRow.addView(enterBtn)
@@ -297,14 +335,14 @@ class EasySuperChatIMEService : InputMethodService() {
         val text = currentDraft.toString()
         if (text.isBlank()) {
             draftTextView.text = "టైప్ చేయండి..."
-            previewTextView.text = "అనువాద ప్రివ్యూ ఇక్కడ కనిపిస్తుంది"
+            previewTextView.text = "అనువాదం ఇక్కడ కనిపిస్తుంది"
             translatedPreviewText = ""
             return
         }
 
         draftTextView.text = text
         translatedPreviewText = text
-        previewTextView.text = "అనువదిస్తోంది: $text"
+        previewTextView.text = "అనువదిస్తోంది..."
 
         val profile = languagePrefs.profile.value
         translateJob?.cancel()
@@ -325,14 +363,14 @@ class EasySuperChatIMEService : InputMethodService() {
         }
     }
 
-    private fun insertTranslatedText() {
+    private fun insertTranslatedTextOnce() {
         val toCommit = translatedPreviewText.ifBlank { currentDraft.toString() }
         if (toCommit.isNotBlank()) {
             currentInputConnection?.commitText(toCommit, 1)
             currentDraft.clear()
             translatedPreviewText = ""
             draftTextView.text = "టైప్ చేయండి..."
-            previewTextView.text = "ఇన్‌సర్ట్ చేయబడింది ✓"
+            previewTextView.text = "ఇన్‌సర్ట్ అయింది ✓"
         }
     }
 
@@ -340,12 +378,13 @@ class EasySuperChatIMEService : InputMethodService() {
         keyboardBodyContainer.removeAllViews()
         val scroll = HorizontalScrollView(this)
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        val emojis = listOf("😊 సంతోషం", "❤️ ప్రేమ", "🙏 ధన్యవాదాలు", "🎂 శుభాకాంక్షలు", "👍 సరే", "🎉 అభినందనలు")
-        for (item in emojis) {
+        val items = listOf("😊 సంతోషం", "❤️ ప్రేమ", "🙏 ధన్యవాదాలు", "🎂 శుభాకాంక్షలు", "👍 సరే", "🎉 అభినందనలు")
+        for (item in items) {
             val b = Button(this).apply {
                 text = item
+                isAllCaps = false
                 setTextColor(Color.WHITE)
-                background = roundedBg("#222630", 12f)
+                background = roundedBg("#1E2330", 10f)
                 setOnClickListener {
                     currentInputConnection?.commitText(item.substringBefore(" "), 1)
                 }
@@ -353,9 +392,10 @@ class EasySuperChatIMEService : InputMethodService() {
             row.addView(b)
         }
         val backBtn = Button(this).apply {
-            text = "⌨️ Keyboard"
+            text = "⌨️ Keys"
+            isAllCaps = false
             setTextColor(Color.WHITE)
-            background = roundedBg("#3B5998", 12f)
+            background = roundedBg("#1A73E8", 10f)
             setOnClickListener { buildKeyboardKeys() }
         }
         row.addView(backBtn)
@@ -365,8 +405,8 @@ class EasySuperChatIMEService : InputMethodService() {
 
     private fun showEmailPanel() {
         val profile = languagePrefs.profile.value
-        val emailManager = EmailAssistantManager { prompt ->
-            "Subject: Update regarding your message\n\nHello,\n\nThank you for your message. I will get back to you shortly.\n\nBest regards."
+        val emailManager = EmailAssistantManager { _ ->
+            "Subject: Update\n\nHello,\n\nThank you for your message. I will reply shortly.\n\nBest regards."
         }
         val panel = EmailKeyboardPanel(
             context = this,
@@ -384,23 +424,24 @@ class EasySuperChatIMEService : InputMethodService() {
         )
     }
 
-    private fun refreshLangLabel() {
+    private fun refreshLanguageChips() {
         val p = languagePrefs.profile.value
-        langToggleBtn.text = "🌐 ${p.incomingLanguageCode.uppercase()} ➔ ${p.outgoingLanguageCode.uppercase()}"
+        incomingLangBtn.text = p.incomingLanguageCode.uppercase()
+        outgoingLangBtn.text = p.outgoingLanguageCode.uppercase()
     }
 
-    private fun createToolbarButton(label: String, onClick: () -> Unit): Button {
+    private fun createTopChip(label: String, onClick: () -> Unit): Button {
         return Button(this).apply {
             text = label
             isAllCaps = false
             textSize = 11f
             setTextColor(Color.WHITE)
-            background = roundedBg("#1E222B", 12f)
-            setPadding(6, 4, 6, 4)
+            background = roundedBg("#1A1E29", 10f)
+            setPadding(4, 2, 4, 2)
             minWidth = 0
             minimumWidth = 0
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                setMargins(3, 0, 3, 0)
+                setMargins(2, 0, 2, 0)
             }
             setOnClickListener { onClick() }
         }
@@ -410,14 +451,14 @@ class EasySuperChatIMEService : InputMethodService() {
         return Button(this).apply {
             text = label
             isAllCaps = false
-            textSize = 14f
+            textSize = 13f
             setTextColor(Color.WHITE)
-            background = roundedBg(bgHex, 12f)
-            setPadding(4, 14, 4, 14)
+            background = roundedBg(bgHex, 10f)
+            setPadding(2, 12, 2, 12)
             minWidth = 0
             minimumWidth = 0
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, weight).apply {
-                setMargins(3, 0, 3, 0)
+                setMargins(2, 0, 2, 0)
             }
             setOnClickListener { onClick() }
         }
@@ -438,7 +479,7 @@ class EasySuperChatIMEService : InputMethodService() {
             insertButton.isEnabled = false
         } else {
             insertButton.isEnabled = true
-            refreshLangLabel()
+            refreshLanguageChips()
         }
     }
 

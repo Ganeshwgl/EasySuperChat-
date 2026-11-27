@@ -34,69 +34,146 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun EasySuperChatHomeScreen(languagePrefs: LanguagePreferences) {
     val context = LocalContext.current
     val profile by languagePrefs.profile.collectAsState()
     var bubbleActive by remember { mutableStateOf(false) }
 
+    var incomingExpanded by remember { mutableStateOf(false) }
+    var outgoingExpanded by remember { mutableStateOf(false) }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         Text(
             text = "EasySuperChat",
             style = MaterialTheme.typography.headlineMedium
         )
         Text(
-            text = "ఒకే కీబోర్డ్. ఒకే వాయిస్. ప్రతి భాష.",
-            style = MaterialTheme.typography.bodyLarge
+            text = "25 భాషలు • ఏ భాష నుండైనా మార్చుకునే సౌకర్యం • కీబోర్డ్ & బబుల్",
+            style = MaterialTheme.typography.bodyMedium
         )
 
         HorizontalDivider()
 
-        // Language Settings (C2)
+        // 25 Languages Bidirectional Selector
         Card(modifier = Modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("ప్రస్తుత భాషా సెట్టింగ్‌లు:", style = MaterialTheme.typography.titleMedium)
-                Text("• వచ్చే మెసేజ్‌ల భాష (Incoming): ${profile.incomingLanguageCode.uppercase()}")
-                Text("• పంపే మెసేజ్‌ల భాష (Outgoing): ${profile.outgoingLanguageCode.uppercase()}")
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text("భాషా జత (25 భాషలు అందుబాటులో ఉన్నాయి):", style = MaterialTheme.typography.titleMedium)
 
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = { languagePrefs.updateLanguages("te", "en") }) {
-                        Text("తెలుగు ➔ English")
+                // Incoming / Source Language
+                ExposedDropdownMenuBox(
+                    expanded = incomingExpanded,
+                    onExpandedChange = { incomingExpanded = !incomingExpanded }
+                ) {
+                    OutlinedTextField(
+                        value = LanguagePreferences.labelFor(profile.incomingLanguageCode),
+                        onValueChange = {},
+                        readOnly = true,
+                        label = { Text("మూల భాష (Source / Incoming)") },
+                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = incomingExpanded) },
+                        modifier = Modifier.menuAnchor().fillMaxWidth()
+                    )
+                    ExposedDropdownMenu(
+                        expanded = incomingExpanded,
+                        onDismissRequest = { incomingExpanded = false }
+                    ) {
+                        LanguagePreferences.SUPPORTED_25_LANGUAGES.forEach { lang ->
+                            DropdownMenuItem(
+                                text = { Text("${lang.nativeName} (${lang.englishName} - ${lang.code.uppercase()})") },
+                                onClick = {
+                                    languagePrefs.updateIncomingLanguage(lang.code)
+                                    incomingExpanded = false
+                                }
+                            )
+                        }
                     }
-                    OutlinedButton(onClick = { languagePrefs.updateLanguages("te", "hi") }) {
-                        Text("తెలుగు ➔ हिन्दी")
+                }
+
+                // Swap Button (e.g., Telugu <-> English)
+                OutlinedButton(
+                    onClick = { languagePrefs.swapLanguages() },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("⇄ భాషలు తారుమారు చేయండి (Swap ${profile.incomingLanguageCode.uppercase()} ↔ ${profile.outgoingLanguageCode.uppercase()})")
+                }
+
+                // Outgoing / Target Language
+                ExposedDropdownMenuBox(
+                    expanded = outgoingExpanded,
+                    onExpandedChange = { outgoingExpanded = !outgoingExpanded }
+                ) {
+                    OutlinedTextField(
+                        value = LanguagePreferences.labelFor(profile.outgoingLanguageCode),
+                        onValueChange = {},
+                        readOnly = true,
+                        label = { Text("అనువాద భాష (Target / Outgoing)") },
+                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = outgoingExpanded) },
+                        modifier = Modifier.menuAnchor().fillMaxWidth()
+                    )
+                    ExposedDropdownMenu(
+                        expanded = outgoingExpanded,
+                        onDismissRequest = { outgoingExpanded = false }
+                    ) {
+                        LanguagePreferences.SUPPORTED_25_LANGUAGES.forEach { lang ->
+                            DropdownMenuItem(
+                                text = { Text("${lang.nativeName} (${lang.englishName} - ${lang.code.uppercase()})") },
+                                onClick = {
+                                    languagePrefs.updateOutgoingLanguage(lang.code)
+                                    outgoingExpanded = false
+                                }
+                            )
+                        }
+                    }
+                }
+
+                // Quick Presets
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = { languagePrefs.updateLanguages("te", "en") },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("తెలుగు ➔ EN")
+                    }
+                    OutlinedButton(
+                        onClick = { languagePrefs.updateLanguages("en", "te") },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("EN ➔ తెలుగు")
                     }
                 }
             }
         }
 
-        // Keyboard Setup (C1)
+        // 1. Enable Keyboard
         Button(
-            onClick = {
-                context.startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
-            },
-            modifier = Modifier.fillMaxWidth().height(56.dp)
+            onClick = { context.startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS)) },
+            modifier = Modifier.fillMaxWidth().height(54.dp)
         ) {
             Text("1. సెట్టింగ్స్‌లో EasySuperChat కీబోర్డ్ ఆన్ చేయండి")
         }
 
+        // 2. Select Input Method
         OutlinedButton(
             onClick = {
                 val imm = context.getSystemService(InputMethodManager::class.java)
                 imm?.showInputMethodPicker()
             },
-            modifier = Modifier.fillMaxWidth().height(56.dp)
+            modifier = Modifier.fillMaxWidth().height(54.dp)
         ) {
             Text("2. EasySuperChat కీబోర్డ్ ఎంచుకోండి")
         }
 
-        // Floating Bubble Toggle (C4)
+        // 3. Floating Bubble Toggle + Overlay Permission
         Button(
             onClick = {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(context)) {
@@ -116,17 +193,17 @@ fun EasySuperChatHomeScreen(languagePrefs: LanguagePreferences) {
                     }
                 }
             },
-            modifier = Modifier.fillMaxWidth().height(56.dp)
+            modifier = Modifier.fillMaxWidth().height(54.dp)
         ) {
             Text(if (bubbleActive) "3. Floating Bubble ఆఫ్ చేయండి" else "3. Floating Bubble ఆన్ చేయండి")
         }
 
-        // Test Box (C16)
+        // 4. Test Box
         var testInput by remember { mutableStateOf("") }
         OutlinedTextField(
             value = testInput,
             onValueChange = { testInput = it },
-            label = { Text("ఇక్కడ నొక్కి కీబోర్డ్ పరీక్షించండి") },
+            label = { Text("ఇక్కడ నొక్కి కీబోర్డ్ & అనువాదం పరీక్షించండి") },
             modifier = Modifier.fillMaxWidth()
         )
     }
